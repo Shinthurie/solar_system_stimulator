@@ -15,6 +15,7 @@
 #include "animation.h"
 #include "scene.h"
 #include "quiz.h"
+#include <math.h>
 
 
 typedef struct {
@@ -282,115 +283,155 @@ void hud_draw(void) {
     fill_rect(10, win_h-112, (spd/10.0f)*220.0f, 8,
               0.15f,0.85f,0.45f, 0.95f);
 
-    /* ── Planet info if focused ─────────────────────────────────── */
     if (focused_planet >= 0 && quiz_state == QUIZ_OFF) {
-    const PlanetInfo *pi = &planet_info[focused_planet];
-    int pw = win_w / 2 - 20;   /* panel takes left half minus margin */
-    int ph = win_h - 130;       /* below the title/speed panels */
-    int px = 10, py = 10;
+        const PlanetInfo *pi = &planet_info[focused_planet];
+        Planet *pp = &planets[focused_planet];
 
+        int half = win_w / 2;
+        int panel_h = win_h - 120;
 
-    /* Background panel */
-    fill_rect(px, py, pw, ph, 0.03f, 0.05f, 0.12f, 0.92f);
-    outline_rect(px, py, pw, ph, 0.90f, 0.55f, 0.15f);
+        /* Solid left panel */
+        fill_rect(0, 0, half, panel_h, 0.02f, 0.03f, 0.09f, 1.0f);
+        outline_rect(0, 0, half, panel_h, 0.90f, 0.55f, 0.15f);
 
-    /* Planet name header */
-    glColor3f(1.0f, 0.78f, 0.20f);
-    glRasterPos2f(px+20, py+ph-30);
-    for (const char *c = pi->name; *c; c++)
-        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, *c);
+        /* Accent bar at top */
+        fill_rect(0, panel_h - 4, half, 4, pp->r, pp->g * 0.7f, pp->b * 0.4f, 1.0f);
 
-    /* Type */
-    draw_text(px+20, py+ph-55,  pi->type,     0.55f, 0.85f, 1.0f);
+        /* Planet name large */
+        glColor3f(1.0f, 0.78f, 0.20f);
+        glRasterPos2f(24, panel_h - 36);
+        for (const char *c = pi->name; *c; c++)
+            glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, *c);
 
-    /* Divider line */
-   glDisable(GL_BLEND);
-    glColor3f(0.3f, 0.4f, 0.6f);
-    glBegin(GL_LINES);
-        glVertex2f(px+10, py+ph-65);
-        glVertex2f(px+pw-10, py+ph-65);
-    glEnd();
+        /* Type badge */
+        char type_buf[80];
+        snprintf(type_buf, sizeof(type_buf), "%s%s", pi->type,
+                 pp->has_rings ? "   [ Ring System ]" : "");
+        draw_text(24, panel_h - 58, type_buf, 0.45f, 0.80f, 1.0f);
 
-    /* NEW: real distance and tilt */
-   char au_buf[64], tilt_buf[64], sim_buf[64];
-    char row[128];
-    float ry = py + ph - 90;
-    float rs = 22.0f;
+        /* Divider */
+        glColor3f(0.25f, 0.35f, 0.55f);
+        glBegin(GL_LINES);
+            glVertex2f(14, panel_h - 68);
+            glVertex2f(half - 14, panel_h - 68);
+        glEnd();
 
-    /* Original info rows first */
-    snprintf(row, sizeof(row), "Diameter   :  %s", pi->diameter);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+        /* ── Stats grid — evenly spaced across panel height ── */
+        char row[128];
+        int col1 = 28, col2 = half / 2 + 14;
 
-    snprintf(row, sizeof(row), "Distance   :  %s", pi->distance);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+        /* Divide available space: header=80px, bottom=36px, rest for content */
+        float content_top = panel_h - 82;
+        float content_bot = 36.0f;
+        float content_h   = content_top - content_bot;
 
-    snprintf(row, sizeof(row), "Day length :  %s", pi->day_len);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+        /* Stats block takes top 38% of content area */
+        float stats_top = content_top;
+        float stat_row_h = content_h * 0.38f / 4.0f;  /* 4 stat rows */
 
-    snprintf(row, sizeof(row), "Year length:  %s", pi->year_len);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+        for (int si = 0; si < 4; si++) {
+            float sy = stats_top - si * stat_row_h;
 
-    snprintf(row, sizeof(row), "Moons      :  %s", pi->moons);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+            const char *label1 = "", *val1 = "", *label2 = "", *val2 = "";
+            char v1[128], v2[128];
 
-    snprintf(row, sizeof(row), "Temperature:  %s", pi->temp);
-    draw_text(px+20, ry, row, 0.80f,0.80f,0.80f); ry -= rs;
+            if (si == 0) {
+                label1 = "DIAMETER";
+                snprintf(v1, sizeof(v1), "%s", pi->diameter);
+                val1 = v1;
+                label2 = "DISTANCE";
+                snprintf(v2, sizeof(v2), "%s  (%.2f AU)", pi->distance, pp->distance_au);
+                val2 = v2;
+            } else if (si == 1) {
+                label1 = "DAY LENGTH";
+                snprintf(v1, sizeof(v1), "%s", pi->day_len);
+                val1 = v1;
+                label2 = "YEAR LENGTH";
+                snprintf(v2, sizeof(v2), "%s", pi->year_len);
+                val2 = v2;
+            } else if (si == 2) {
+                label1 = "MOONS";
+                snprintf(v1, sizeof(v1), "%s", pi->moons);
+                val1 = v1;
+                label2 = "TEMPERATURE";
+                snprintf(v2, sizeof(v2), "%s", pi->temp);
+                val2 = v2;
+            } else {
+                label1 = "AXIAL TILT";
+                snprintf(v1, sizeof(v1), "%.1f degrees", pp->axial_tilt);
+                val1 = v1;
+                label2 = "SIM TIME";
+                char sim_buf[64];
+                snprintf(sim_buf, sizeof(sim_buf), "%.0f Earth days",
+                         animation_get_elapsed_days());
+                snprintf(v2, sizeof(v2), "%s", sim_buf);
+                val2 = v2;
+            }
 
-    /* NEW: AU distance, axial tilt, sim time — drawn after existing rows */
-    snprintf(au_buf, sizeof(au_buf), "Distance   :  %.2f AU",
-             planets[focused_planet].distance_au);
-    draw_text(px+20, ry, au_buf,   0.80f,0.80f,0.80f); ry -= rs;
+            draw_text(col1,  sy,      label1, 0.35f, 0.65f, 1.0f);
+            draw_text(col1,  sy - 16, val1,   0.88f, 0.88f, 0.88f);
+            draw_text(col2,  sy,      label2, 0.35f, 0.65f, 1.0f);
+            draw_text(col2,  sy - 16, val2,   0.88f, 0.88f, 0.88f);
+        }
 
-    snprintf(tilt_buf, sizeof(tilt_buf), "Axial Tilt :  %.1f deg",
-             planets[focused_planet].axial_tilt);
-    draw_text(px+20, ry, tilt_buf, 0.80f,0.80f,0.80f); ry -= rs;
+        /* Divider between stats and facts */
+        float div_y = stats_top - 4 * stat_row_h - 14;
+        glColor3f(0.22f, 0.32f, 0.50f);
+        glBegin(GL_LINES);
+            glVertex2f(14, div_y);
+            glVertex2f(half - 14, div_y);
+        glEnd();
 
-    snprintf(sim_buf, sizeof(sim_buf), "Sim time   :  %.0f Earth days",
-             animation_get_elapsed_days());
-    draw_text(px+20, ry, sim_buf,  0.55f,0.85f,0.55f); ry -= rs;
-    snprintf(row, sizeof(row), "Diameter   :  %s", pi->diameter);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+        /* Facts block fills remaining space evenly */
+        float facts_top = div_y - 22;
+        int   fact_count = 0;
+        while (fact_count < 10 && pi->facts[fact_count] != NULL) fact_count++;
 
-    snprintf(row, sizeof(row), "Distance   :  %s", pi->distance);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+        float fact_step = (facts_top - content_bot - 10) / (fact_count + 1);
+        /* clamp step so lines don't overlap or over-spread */
+        if (fact_step > 28.0f) fact_step = 28.0f;
+        if (fact_step < 16.0f) fact_step = 16.0f;
 
-    snprintf(row, sizeof(row), "Day length :  %s", pi->day_len);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+        draw_text(28, facts_top, "DISCOVERY FACTS", 0.28f, 0.82f, 0.52f);
 
-    snprintf(row, sizeof(row), "Year length:  %s", pi->year_len);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+        for (int i = 0; i < fact_count; i++) {
+            float fy = facts_top - (i + 1) * fact_step;
+            if (fy < content_bot + 4) break;
 
-    snprintf(row, sizeof(row), "Moons      :  %s", pi->moons);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+            /* Bullet */
+            glColor3f(0.28f, 0.75f, 0.48f);
+            glPointSize(4.0f);
+            glBegin(GL_POINTS);
+                glVertex2f(22, fy + 5);
+            glEnd();
 
-    snprintf(row, sizeof(row), "Temperature:  %s", pi->temp);
-    draw_text(px+20, ry,        row, 0.80f,0.80f,0.80f); ry -= rs;
+            /* Alternating brightness for readability */
+            float br = (i % 2 == 0) ? 0.85f : 0.70f;
+            draw_text(34, fy, pi->facts[i], br * 0.82f, br, br * 0.82f);
+        }
 
-    /* Divider */
-    glDisable(GL_BLEND);
-    glColor3f(0.3f, 0.4f, 0.6f);
-    glBegin(GL_LINES);
-        glVertex2f(px+10, ry+12);
-        glVertex2f(px+pw-10, ry+12);
-    glEnd();
-    ry -= 10;
-
-draw_text(px+20, ry, "Fun facts:", 0.40f, 0.90f, 0.60f);
-ry -= rs;
-
-for (int i = 0; pi->facts[i] != NULL && i < 10; i++) {
-    draw_text(px+20, ry, pi->facts[i], 0.70f, 0.95f, 0.70f);
-    ry -= rs;
-}
-
-
-    draw_text(px+20, py+16, "Press 1-8 for planets   ESC to unfocus",
-              0.45f, 0.55f, 0.75f);
-}
-
+        /* Bottom hint bar */
+        fill_rect(0, 0, half, 30, 0.03f, 0.04f, 0.12f, 1.0f);
+        glColor3f(0.22f, 0.32f, 0.50f);
+        glBegin(GL_LINES);
+            glVertex2f(0, 30); glVertex2f(half, 30);
+        glEnd();
+        draw_text(14, 10, "1-8: Switch planet    +/-: Zoom    Drag: Rotate    ESC: Back",
+                  0.38f, 0.48f, 0.68f);
+                  
+        /* Right side thin overlay label at top */
+        draw_text(half + 12, win_h - 22, pi->name, 0.80f, 0.60f, 1.0f);
+        if (pp->moon_count > 0) {
+            char mc[32];
+            snprintf(mc, sizeof(mc), "%d moon%s orbiting",
+                     pp->moon_count, pp->moon_count > 1 ? "s" : "");
+            draw_text(half + 12, win_h - 40, mc, 0.55f, 0.75f, 0.90f);
+        }
+    }
     /* ── Controls (bottom-left) — only when no planet focused ───── */
     if (focused_planet < 0) {
-    fill_rect(10, 10, 265, 125, 0.04f,0.06f,0.14f, 0.80f);
+    fill_rect(10, 10, 265, 125, 0.04f, 0.06f, 0.14f, 0.80f);
+    outline_rect(10, 10, 265, 125, 0.25f, 0.30f, 0.45f);
     outline_rect(10, 10, 265, 125, 0.25f,0.30f,0.45f);
     draw_text(20,118, "CONTROLS",             0.24f,0.60f,1.0f);
     draw_text(20, 98, "Mouse Drag  : Rotate view",  0.75f,0.75f,0.75f);

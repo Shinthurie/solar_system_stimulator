@@ -70,11 +70,16 @@ static void keyboard(unsigned char key, int x, int y)
             break;
 
         case '+':
-            cam_distance = CLAMP(cam_distance-1.5f, 3.0f, 60.0f);
+            if (focused_planet >= 0)
+                solo_distance = CLAMP(solo_distance - 0.5f, 1.5f, 30.0f);
+            else
+                cam_distance = CLAMP(cam_distance - 1.5f, 3.0f, 60.0f);
             break;
-
         case '-':
-            cam_distance = CLAMP(cam_distance+1.5f, 3.0f, 60.0f);
+            if (focused_planet >= 0)
+                solo_distance = CLAMP(solo_distance + 0.5f, 1.5f, 30.0f);
+            else
+                cam_distance = CLAMP(cam_distance + 1.5f, 3.0f, 60.0f);
             break;
 
         case 'h':
@@ -179,8 +184,14 @@ static void mouse_btn(int btn, int state, int x, int y) {
         }
     }
     /* Scroll wheel zoom */
-    if (btn == 3) cam_distance = CLAMP(cam_distance-0.8f,3.0f,60.0f);
-    if (btn == 4) cam_distance = CLAMP(cam_distance+0.8f,3.0f,60.0f);
+    if (btn == 3) {
+        if (focused_planet >= 0) solo_distance = CLAMP(solo_distance-0.4f,1.5f,30.0f);
+        else cam_distance = CLAMP(cam_distance-0.8f,3.0f,60.0f);
+    }
+    if (btn == 4) {
+        if (focused_planet >= 0) solo_distance = CLAMP(solo_distance+0.4f,1.5f,30.0f);
+        else cam_distance = CLAMP(cam_distance+0.8f,3.0f,60.0f);
+    }
     glutPostRedisplay();
 }
 

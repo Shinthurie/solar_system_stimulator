@@ -39,7 +39,7 @@ extern float   sun_self_rot;
 extern int     focused_planet;
 extern float   focus_scale;
 extern int     show_all_moons;
-
+extern int     solo_render;
 /* ── NEW: asteroid belt animation state ── */
 extern float   asteroid_angles[280];
 

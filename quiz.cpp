@@ -478,16 +478,18 @@ static void draw_select_screen(float px, float py, float panel_w, float panel_h)
     float g[3] = { 0.85f, 0.75f, 0.30f };
     float b[3] = { 0.30f, 0.10f, 0.10f };
 
-    qtext(px + panel_w*0.5f - 130, py + panel_h - 55,
-          "SELECT DIFFICULTY", 1.0f, 0.85f, 0.20f, GLUT_BITMAP_HELVETICA_18);
-    qtext(px + panel_w*0.5f - 150, py + panel_h - 75,
-          "W/S or 1-3 to choose   ENTER to start   ESC to cancel",
-          0.55f, 0.55f, 0.70f, GLUT_BITMAP_HELVETICA_12);
+   // Move title up
+qtext(px + panel_w*0.5f - 130, py + panel_h - 55,
+      "SELECT DIFFICULTY", 1.0f, 0.85f, 0.20f, GLUT_BITMAP_HELVETICA_18);
+qtext(px + panel_w*0.5f - 150, py + panel_h - 77,
+      "W/S or 1-3 to choose   ENTER to start   ESC to cancel",
+      0.55f, 0.55f, 0.70f, GLUT_BITMAP_HELVETICA_12);
+
 
     float bw = panel_w - 60.0f;
     float bh = 64.0f;
     float bx = px + 30.0f;
-    float by = py + panel_h - 110.0f;
+    float by = py + panel_h - 160.0f;   
 
     for (int i = 0; i < 3; i++) {
         float cy = by - i * (bh + 12.0f);

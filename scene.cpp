@@ -1,4 +1,3 @@
-
 #include <GL/glut.h>
 #include <math.h>
 #include <string.h>
@@ -12,6 +11,7 @@ float sun_self_rot    = 0.0f;
 int   focused_planet  = -1;   /* -1 = no focus */
 float focus_scale     = 1.0f;
 int   show_all_moons  = 0;
+int   solo_render     = 0;
 static int   show_labels    = 1;
 float        asteroid_angles[280];   /* per-asteroid orbit angle */
 static float asteroid_radii[280];    /* per-asteroid orbit radius */
@@ -270,7 +270,7 @@ static void draw_planet(int idx) {
     float   scale      = is_focused ? focus_scale : 1.0f;
 
     /* Draw orbit ellipse first (in world space, no push needed) */
-    draw_orbit(p);
+      if (!solo_render) draw_orbit(p);
 
     /* ── PUSH: isolate this planet's transforms ── */
     glPushMatrix();
@@ -303,7 +303,7 @@ static void draw_planet(int idx) {
 
         /* Moons — drawn when focused OR always (your choice) */
        for (int mi = 0; mi < p->moon_count; mi++) {
-            if (is_focused || show_all_moons || p->moon_count <= 1)
+           if (is_focused || show_all_moons || solo_render)
                 draw_moon(&p->moons[mi]);
         }
 
@@ -341,13 +341,18 @@ static void draw_asteroids(void) {
    SCENE DRAW  — called every frame from main.c display()
    ═══════════════════════════════════════════════════════════════════ */
 void scene_draw(void) {
-    setup_lighting();    /* re-apply light position each frame */
-    draw_stars();        /* background stars */
-    draw_asteroids();    /* asteroid belt */
-    draw_sun();          /* central glowing sun */
-    for (int i = 0; i < NUM_PLANETS; i++)
-        draw_planet(i);  /* all 8 planets */
+    setup_lighting();
+    draw_stars();
+    if (!solo_render) {
+        draw_asteroids();
+        draw_sun();
+        for (int i = 0; i < NUM_PLANETS; i++)
+            draw_planet(i);
+    } else {
+        /* Solo mode: planet only, sun still used for lighting but not drawn */
+        if (focused_planet >= 0)
+            draw_planet(focused_planet);
+    }
 }
-
 void scene_set_show_labels(int v) { show_labels = v; }
 int  scene_get_show_labels(void)  { return show_labels; }
