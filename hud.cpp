@@ -1,14 +1,3 @@
-/* ═══════════════════════════════════════════════════════════════════
-   hud.c  —  Member C  |  IN2601 Computer Graphics
-   ─────────────────────────────────────────────────────────────────
-   TOPICS: Drawing 2D Primitives, Region Fill, 2D Transformations
-     - glOrtho → 2D window-to-viewport mapping (2D Viewing)
-     - GL_QUADS → filled rectangle (Region Fill)
-     - GL_LINE_LOOP → outlined rectangle (2D Primitive)
-     - glutBitmapCharacter → text rendering
-     - 2D TRANSFORMS: all HUD elements positioned in pixel space
-   ═══════════════════════════════════════════════════════════════════ */
-
 #include <GL/glut.h>
 #include <stdio.h>
 #include "hud.h"
@@ -203,9 +192,6 @@ static const PlanetInfo planet_info[8] = {
 };
 int win_w = 1280, win_h = 800;
 
-/* ── Switch to 2D pixel-coordinate projection ────────────────────
-   This is the 2D VIEWING transformation from the lecture:
-   glOrtho maps world (0,0)→(win_w,win_h) to screen coords.       */
 static void begin_2d(void) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_LIGHTING);
@@ -224,8 +210,6 @@ static void end_2d(void) {
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_LIGHTING);
 }
-
-/* ── Filled rectangle — Region Fill (GL_QUADS) ──────────────────── */
 static void fill_rect(float x, float y, float w, float h,
                        float r, float g, float b, float a) {
     glEnable(GL_BLEND);
@@ -240,7 +224,6 @@ static void fill_rect(float x, float y, float w, float h,
     glDisable(GL_BLEND);
 }
 
-/* ── Rectangle outline — 2D Drawing Primitive (GL_LINE_LOOP) ───── */
 static void outline_rect(float x, float y, float w, float h,
                           float r, float g, float b) {
     glColor3f(r, g, b);
@@ -249,8 +232,6 @@ static void outline_rect(float x, float y, float w, float h,
         glVertex2f(x+w, y+h);  glVertex2f(x, y+h);
     glEnd();
 }
-
-/* ── Bitmap text at screen position ────────────────────────────── */
 static void draw_text(float x, float y, const char* s,
                        float r, float g, float b) {
     glColor3f(r, g, b);
@@ -259,17 +240,13 @@ static void draw_text(float x, float y, const char* s,
         glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, *c);
 }
 
-/* ── Main HUD draw ─────────────────────────────────────────────── */
 void hud_draw(void) {
     begin_2d();
 
-    /* ── Title panel (top-left) ────────────────────────────────── */
     fill_rect(10, win_h-70, 240, 60, 0.04f,0.06f,0.14f, 0.85f);
     outline_rect(10, win_h-70, 240, 60, 0.24f,0.49f,1.0f);
     draw_text(20, win_h-28, "SOLAR SYSTEM EXPLORER", 1.0f,0.85f,0.20f);
     draw_text(20, win_h-44, "IN2601 Computer Graphics",0.65f,0.75f,0.90f);
-
-    /* ── Speed panel ───────────────────────────────────────────── */
     char buf[64];
     float spd = animation_get_speed();
     snprintf(buf, sizeof(buf), "Speed: %.1fx  %s",
@@ -327,7 +304,7 @@ void hud_draw(void) {
 
         /* Stats block takes top 38% of content area */
         float stats_top = content_top;
-        float stat_row_h = content_h * 0.38f / 4.0f;  /* 4 stat rows */
+        float stat_row_h = content_h * 0.38f / 4.0f;  
 
         for (int si = 0; si < 4; si++) {
             float sy = stats_top - si * stat_row_h;
@@ -428,7 +405,6 @@ void hud_draw(void) {
             draw_text(half + 12, win_h - 40, mc, 0.55f, 0.75f, 0.90f);
         }
     }
-    /* ── Controls (bottom-left) — only when no planet focused ───── */
     if (focused_planet < 0) {
     fill_rect(10, 10, 265, 125, 0.04f, 0.06f, 0.14f, 0.80f);
     outline_rect(10, 10, 265, 125, 0.25f, 0.30f, 0.45f);

@@ -1,41 +1,31 @@
-/* ═══════════════════════════════════════════════════════════════════
-   quiz.cpp  —  Educational Quiz Mode  |  Solar System Explorer
-   ─────────────────────────────────────────────────────────────────
-   TOPICS COVERED:
-   [1] 2D HUD Overlay       — glOrtho + GL_QUADS for panels
-   [2] State Machine        — QUIZ_OFF / QUIZ_SELECT / QUESTION / CORRECT / WRONG / SUMMARY
-   [3] Camera Integration   — orbits camera around relevant planet
-   [4] Randomised Questions — Fisher-Yates shuffle on question indices
-   [5] Score Tracking       — correct / total counters + star rating
-   ═══════════════════════════════════════════════════════════════════ */
-
 #include <GL/glut.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <math.h>
+
 #include "quiz.h"
 #include "scene.h"
 #include "hud.h"
 #include "input.h"
 
 /* ── Constants ──────────────────────────────────────────────────── */
-#define MAX_CHOICES   4
-#define TOTAL_Q      50
-#define QUIZ_LENGTH  10
-#define FLASH_TIME   1.8f
+#define QZ_MAX_CHOICES 4
+#define QZ_TOTAL_Q     50
+#define QZ_QUIZ_LENGTH 10
 
 /* ── Question data ──────────────────────────────────────────────── */
 typedef struct {
     const char *question;
-    const char *choices[MAX_CHOICES];
+    const char *choices[QZ_MAX_CHOICES];
     int         correct;
-    int         planet_idx;
+    int         planet_idx;   /* which planet this question relates to */
     const char *fun_fact;
     int         difficulty;   /* 0=easy 1=medium 2=hard */
-} Question;
+} QuizQuestion;
 
-static const Question question_pool[TOTAL_Q] = {
+static const QuizQuestion question_pool[QZ_TOTAL_Q] = {
 
     /* ── EASY (0) ── 18 questions ─────────────────────────────── */
     { "Which planet is known as the Red Planet?",
@@ -242,33 +232,28 @@ static const Question question_pool[TOTAL_Q] = {
 };
 
 /* ── State ──────────────────────────────────────────────────────── */
-int quiz_state        = QUIZ_OFF;
-int quiz_planet_focus = -1;
+int            quiz_state        = QUIZ_OFF;
+int            quiz_planet_focus = -1;
+QuizDifficulty quiz_difficulty   = DIFF_EASY;
 
-static int   q_order[TOTAL_Q];
-static int   q_cursor       = 0;
-static int   score          = 0;
-static int   answered       = 0;
-static int   last_choice    = -1;
-static float flash_timer    = 0.0f;
+static int   q_order[QZ_QUIZ_LENGTH];
+static int   q_cursor        = 0;
+static int   score           = 0;
+static int   answered        = 0;
+static int   last_choice     = -1;
 static int   selected_choice = 0;
-
-/* difficulty selection cursor on the select screen */
-static int   diff_cursor    = 0;   /* 0=Easy 1=Medium 2=Hard */
-
-QuizDifficulty quiz_difficulty = DIFF_EASY;
+static int   diff_cursor     = 0;   /* 0=Easy 1=Medium 2=Hard on select screen */
+static int   qz_rand_seeded  = 0;
 
 /* ── Internal helpers ───────────────────────────────────────────── */
 static void build_order(void) {
-    /* Build filtered pool matching current difficulty */
-    int filtered[TOTAL_Q], fc = 0;
-    for (int i = 0; i < TOTAL_Q; i++)
+    int filtered[QZ_TOTAL_Q], fc = 0;
+    for (int i = 0; i < QZ_TOTAL_Q; i++)
         if (question_pool[i].difficulty == (int)quiz_difficulty)
             filtered[fc++] = i;
 
-    /* Fallback: use all questions if none match */
     if (fc == 0) {
-        for (int i = 0; i < TOTAL_Q; i++) filtered[fc++] = i;
+        for (int i = 0; i < QZ_TOTAL_Q; i++) filtered[fc++] = i;
     }
 
     /* Fisher-Yates shuffle */
@@ -277,20 +262,19 @@ static void build_order(void) {
         int tmp = filtered[i]; filtered[i] = filtered[j]; filtered[j] = tmp;
     }
 
-    int take = (fc < QUIZ_LENGTH) ? fc : QUIZ_LENGTH;
+    int take = (fc < QZ_QUIZ_LENGTH) ? fc : QZ_QUIZ_LENGTH;
     for (int i = 0; i < take; i++) q_order[i] = filtered[i];
 }
 
-static const Question *current_q(void) {
-    return &question_pool[q_order[q_cursor % QUIZ_LENGTH]];
+static const QuizQuestion *current_q(void) {
+    return &question_pool[q_order[q_cursor % QZ_QUIZ_LENGTH]];
 }
 
-/* ── 2D drawing helpers ─────────────────────────────────────────── */
-static void qfill(float x, float y, float w, float h,
-                   float r, float g, float b, float a) {
+/* ── 2D drawing helpers (prefixed qz_ to avoid name collisions) ──── */
+static void qz_fill(float x, float y, float w, float h, float shade, float a) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4f(r, g, b, a);
+    glColor4f(shade, shade, shade, a);
     glBegin(GL_QUADS);
         glVertex2f(x,   y);   glVertex2f(x+w, y);
         glVertex2f(x+w, y+h); glVertex2f(x,   y+h);
@@ -298,35 +282,22 @@ static void qfill(float x, float y, float w, float h,
     glDisable(GL_BLEND);
 }
 
-static void qoutline(float x, float y, float w, float h,
-                      float r, float g, float b, float thick) {
-    glLineWidth(thick);
-    glColor3f(r, g, b);
-    glBegin(GL_LINE_LOOP);
-        glVertex2f(x,   y);   glVertex2f(x+w, y);
-        glVertex2f(x+w, y+h); glVertex2f(x,   y+h);
-    glEnd();
-    glLineWidth(1.0f);
-}
-
-static void qtext(float x, float y, const char *s,
-                   float r, float g, float b, void *font) {
-    glColor3f(r, g, b);
+static void qz_text(float x, float y, const char *s, void *font) {
+    glColor3f(1.0f, 1.0f, 1.0f);
     glRasterPos2f(x, y);
     for (const char *c = s; *c; c++)
         glutBitmapCharacter(font, *c);
 }
 
-static void qtext_wrap(float x, float y, const char *s,
-                        float r, float g, float b, float line_h,
-                        int max_w, void *font) {
+static void qz_text_wrap(float x, float y, const char *s,
+                          float line_h, int max_w, void *font) {
     char line[128]; int li = 0;
     float cy = y;
     for (const char *p = s; ; p++) {
         if (*p == '\0' || li >= max_w) {
             if (li > 0) {
                 line[li] = '\0';
-                qtext(x, cy, line, r, g, b, font);
+                qz_text(x, cy, line, font);
                 cy -= line_h; li = 0;
             }
             if (*p == '\0') break;
@@ -334,46 +305,180 @@ static void qtext_wrap(float x, float y, const char *s,
         line[li++] = *p;
     }
 }
+//
+/* ── DDA LINE ALGORITHM — used to draw panel/choice borders ──────── */
+static void qz_dda_line(int x0, int y0, int x1, int y1) {
+    int dx = x1 - x0;
+    int dy = y1 - y0;
+    int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+    if (steps == 0) steps = 1;
 
-static void draw_stars_rating(float cx, float y, int n) {
-    float star_w = 28.0f;
-    float sx = cx - (3 * star_w * 0.5f);
-    for (int i = 0; i < 3; i++) {
-        float x = sx + i * star_w;
-        int filled = (i < n);
-        qfill(x, y, 22, 22,
-              filled ? 1.0f : 0.2f,
-              filled ? 0.85f: 0.2f,
-              filled ? 0.0f : 0.2f, 0.95f);
-        qoutline(x, y, 22, 22, 1.0f, 0.85f, 0.0f, 1.5f);
-        qtext(x+5, y+5, filled ? "*" : ".", 0,0,0,
-              GLUT_BITMAP_HELVETICA_18);
+    float xInc = (float)dx / steps;
+    float yInc = (float)dy / steps;
+    float x = (float)x0, y = (float)y0;
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glBegin(GL_POINTS);
+    for (int i = 0; i <= steps; i++) {
+        glVertex2f(roundf(x), roundf(y));
+        x += xInc;
+        y += yInc;
+    }
+    glEnd();
+}
+
+/* Rectangle border drawn as 4 edges via the DDA line algorithm */
+static void qz_outline_rect_dda(float x, float y, float w, float h) {
+    int x0 = (int)x,     y0 = (int)y;
+    int x1 = (int)(x+w), y1 = (int)(y+h);
+    qz_dda_line(x0, y0, x1, y0);  /* bottom */
+    qz_dda_line(x1, y0, x1, y1);  /* right  */
+    qz_dda_line(x1, y1, x0, y1);  /* top    */
+    qz_dda_line(x0, y1, x0, y0);  /* left   */
+}
+
+/* ── MIDPOINT CIRCLE ALGORITHM — "correct" marker ─────────────────── */
+static void qz_plot_circle_pts(int xc, int yc, int x, int y) {
+    glBegin(GL_POINTS);
+        glVertex2i(xc + x, yc + y);
+        glVertex2i(xc - x, yc + y);
+        glVertex2i(xc + x, yc - y);
+        glVertex2i(xc - x, yc - y);
+        glVertex2i(xc + y, yc + x);
+        glVertex2i(xc - y, yc + x);
+        glVertex2i(xc + y, yc - x);
+        glVertex2i(xc - y, yc - x);
+    glEnd();
+}
+
+static void qz_draw_correct_marker(float cx, float cy, int radius) {
+    int xc = (int)cx, yc = (int)cy, r = radius;
+    int x = 0, y = r;
+    int p = 1 - r;
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    qz_plot_circle_pts(xc, yc, x, y);
+    while (x < y) {
+        x++;
+        if (p < 0) p += 2 * x + 1;
+        else { y--; p += 2 * x - 2 * y + 1; }
+        qz_plot_circle_pts(xc, yc, x, y);
     }
 }
 
-/* ── Public API ─────────────────────────────────────────────────── */
+/* ── MIDPOINT ELLIPSE ALGORITHM — "wrong" marker ──────────────────── */
+static void qz_plot_ellipse_pts(int xc, int yc, int x, int y) {
+    glBegin(GL_POINTS);
+        glVertex2i(xc + x, yc + y);
+        glVertex2i(xc - x, yc + y);
+        glVertex2i(xc + x, yc - y);
+        glVertex2i(xc - x, yc - y);
+    glEnd();
+}
+
+static void qz_draw_wrong_marker(float cx, float cy, int radX, int radY) {
+    int xc = (int)cx, yc = (int)cy;
+    float rx2 = (float)radX * radX;
+    float ry2 = (float)radY * radY;
+
+    int x = 0, y = radY;
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    /* Region 1 */
+    float p1 = ry2 - rx2 * radY + 0.25f * rx2;
+    while (rx2 * (y - 0.5f) > ry2 * (x + 1)) {
+        qz_plot_ellipse_pts(xc, yc, x, y);
+        if (p1 < 0) {
+            p1 += ry2 * (2 * x + 3);
+        } else {
+            p1 += ry2 * (2 * x + 3) + rx2 * (-2 * y + 2);
+            y--;
+        }
+        x++;
+    }
+
+    /* Region 2 */
+    float p2 = ry2 * (x + 0.5f) * (x + 0.5f) + rx2 * (y - 1) * (y - 1) - rx2 * ry2;
+    while (y >= 0) {
+        qz_plot_ellipse_pts(xc, yc, x, y);
+        if (p2 > 0) {
+            p2 += rx2 * (-2 * y + 3);
+        } else {
+            p2 += rx2 * (-2 * y + 3) + ry2 * (2 * x + 2);
+            x++;
+        }
+        y--;
+    }
+}
+
+/* ── BOUNDARY FILL ALGORITHM ───────────────────────────────────────
+   Stack-based boundary fill: starting at (x,y), plots pixels white
+   and spreads to 4-connected neighbours, stopping when a pixel is
+   already the boundary colour (white) or already filled (white),
+   or when it leaves the given bounding box [bx0,by0]-[bx1,by1].
+
+   Reads back from the back buffer (GL_BACK) since this overlay is
+   drawn with double buffering; bounding box keeps the read/scan
+   region small for performance.                                    */
+typedef struct { int x, y; } QzPoint;
+#define QZ_FILL_STACK 4096
+
+static void qz_boundary_fill(int x, int y, int bx0, int by0, int bx1, int by1) {
+    static QzPoint stack[QZ_FILL_STACK];
+    int top = 0;
+    stack[top++] = (QzPoint){ x, y };
+
+    glReadBuffer(GL_BACK);
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    while (top > 0) {
+        QzPoint p = stack[--top];
+
+        if (p.x < bx0 || p.x > bx1 || p.y < by0 || p.y > by1) continue;
+
+        GLubyte px[3];
+        glReadPixels(p.x, p.y, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, px);
+
+        /* stop at boundary/already-filled (white) pixels */
+        if (px[0] > 200 && px[1] > 200 && px[2] > 200) continue;
+
+        glBegin(GL_POINTS);
+            glVertex2i(p.x, p.y);
+        glEnd();
+
+        if (top + 4 < QZ_FILL_STACK) {
+            stack[top++] = (QzPoint){ p.x + 1, p.y };
+            stack[top++] = (QzPoint){ p.x - 1, p.y };
+            stack[top++] = (QzPoint){ p.x, p.y + 1 };
+            stack[top++] = (QzPoint){ p.x, p.y - 1 };
+        }
+    }
+    glFlush();
+}
+
 
 void quiz_init(void) {
-    srand((unsigned)time(NULL));
+    if (!qz_rand_seeded) {
+        srand((unsigned)time(NULL));
+        qz_rand_seeded = 1;
+    }
     build_order();
     q_cursor        = 0;
     score           = 0;
     answered        = 0;
     selected_choice = 0;
-    flash_timer     = 0.0f;
 }
 
-void quiz_start(void) {
+static void quiz_start(void) {
     quiz_difficulty = (QuizDifficulty)diff_cursor;
     build_order();
     q_cursor        = 0;
     score           = 0;
     answered        = 0;
     selected_choice = 0;
-    flash_timer     = 0.0f;
     quiz_state      = QUIZ_QUESTION;
 
-    /* Camera: orbit around the relevant planet but do NOT focus/enlarge it */
+    /* Camera: orbit toward the relevant planet but do NOT focus/enlarge it */
     quiz_planet_focus = current_q()->planet_idx;
     focused_planet    = -1;   /* never enlarge planet during quiz */
     if (quiz_planet_focus >= 0) {
@@ -382,7 +487,7 @@ void quiz_start(void) {
     }
 }
 
-void quiz_stop(void) {
+static void quiz_stop(void) {
     quiz_state        = QUIZ_OFF;
     quiz_planet_focus = -1;
     focused_planet    = -1;
@@ -390,7 +495,7 @@ void quiz_stop(void) {
     cam_elevation     = 25.0f;
 }
 
-/* Called from keyboard handler in input.cpp */
+/* Called from input.c keyboard handler whenever quiz_state != QUIZ_OFF */
 void quiz_key(unsigned char k) {
 
     /* ── DIFFICULTY SELECT SCREEN ─────────────────────────────── */
@@ -420,7 +525,7 @@ void quiz_key(unsigned char k) {
     /* ── CORRECT / WRONG FLASH ────────────────────────────────── */
     if (quiz_state == QUIZ_CORRECT || quiz_state == QUIZ_WRONG) {
         answered++;
-        if (answered >= QUIZ_LENGTH) {
+        if (answered >= QZ_QUIZ_LENGTH) {
             quiz_state = QUIZ_SUMMARY;
         } else {
             q_cursor++;
@@ -446,9 +551,9 @@ void quiz_key(unsigned char k) {
         case '3': selected_choice = 2; break;
         case '4': selected_choice = 3; break;
         case 'w': case 'W':
-            selected_choice = (selected_choice + 3) % MAX_CHOICES; break;
+            selected_choice = (selected_choice + 3) % QZ_MAX_CHOICES; break;
         case 's': case 'S':
-            selected_choice = (selected_choice + 1) % MAX_CHOICES; break;
+            selected_choice = (selected_choice + 1) % QZ_MAX_CHOICES; break;
         case '\r': case ' ': {
             last_choice = selected_choice;
             if (selected_choice == current_q()->correct) {
@@ -457,7 +562,6 @@ void quiz_key(unsigned char k) {
             } else {
                 quiz_state = QUIZ_WRONG;
             }
-            flash_timer = FLASH_TIME;
             break;
         }
         case 27:
@@ -468,64 +572,48 @@ void quiz_key(unsigned char k) {
 
 /* ── Draw difficulty select screen ─────────────────────────────── */
 static void draw_select_screen(float px, float py, float panel_w, float panel_h) {
-    const char *titles[3]  = { "EASY",   "MEDIUM",  "HARD"   };
-    const char *descs[3]   = {
-        "Basic facts about each planet — great for beginners!",
-        "Moons, storms, orbital data — test your knowledge.",
-        "Deep science, missions, rare facts — experts only!"
+    const char *titles[3] = { "1. EASY",   "2. MEDIUM",  "3. HARD" };
+    const char *descs[3]  = {
+        "Basic facts about each planet - great for beginners!",
+        "Moons, storms, orbital data - test your knowledge.",
+        "Deep science, missions, rare facts - experts only!"
     };
-    float r[3] = { 0.20f, 1.00f, 0.95f };
-    float g[3] = { 0.85f, 0.75f, 0.30f };
-    float b[3] = { 0.30f, 0.10f, 0.10f };
 
-   // Move title up
-qtext(px + panel_w*0.5f - 130, py + panel_h - 55,
-      "SELECT DIFFICULTY", 1.0f, 0.85f, 0.20f, GLUT_BITMAP_HELVETICA_18);
-qtext(px + panel_w*0.5f - 150, py + panel_h - 77,
-      "W/S or 1-3 to choose   ENTER to start   ESC to cancel",
-      0.55f, 0.55f, 0.70f, GLUT_BITMAP_HELVETICA_12);
-
+    qz_text(px + panel_w*0.5f - 80, py + panel_h - 55,
+            "SELECT DIFFICULTY", GLUT_BITMAP_HELVETICA_18);
+    qz_text(px + panel_w*0.5f - 150, py + panel_h - 77,
+            "W/S or 1-3 to choose   ENTER to start   ESC to cancel",
+            GLUT_BITMAP_HELVETICA_12);
 
     float bw = panel_w - 60.0f;
     float bh = 64.0f;
     float bx = px + 30.0f;
-    float by = py + panel_h - 160.0f;   
+    float by = py + panel_h - 160.0f;
 
     for (int i = 0; i < 3; i++) {
         float cy = by - i * (bh + 12.0f);
         int sel = (diff_cursor == i);
 
-        /* Background */
-        qfill(bx, cy, bw, bh,
-              sel ? r[i]*0.25f : 0.05f,
-              sel ? g[i]*0.20f : 0.07f,
-              sel ? b[i]*0.10f : 0.15f,
-              sel ? 0.95f : 0.80f);
+        qz_outline_rect_dda(bx, cy, bw, bh);
 
-        /* Border */
-        if (sel)
-            qoutline(bx, cy, bw, bh, r[i], g[i], b[i], 2.5f);
-        else
-            qoutline(bx, cy, bw, bh, 0.25f, 0.30f, 0.45f, 1.0f);
+        /* Selection indicator: small square, boundary-filled when chosen */
+        float ix = bx + 8.0f, iy = cy + bh - 26.0f, isz = 14.0f;
+        qz_outline_rect_dda(ix, iy, isz, isz);
+        if (sel) {
+            glFlush();
+            int cx = (int)(ix + isz * 0.5f);
+            int cyc = (int)(iy + isz * 0.5f);
+            qz_boundary_fill(cx, cyc,
+                             (int)ix + 1, (int)iy + 1,
+                             (int)(ix + isz) - 1, (int)(iy + isz) - 1);
+        }
 
-        /* Number badge */
-        char badge[4]; snprintf(badge, sizeof(badge), "%d", i+1);
-        qfill(bx+8, cy+20, 26, 26, r[i]*0.3f, g[i]*0.3f, 0.20f, 0.95f);
-        qtext(bx+13, cy+28, badge, 1.0f, 1.0f, 1.0f, GLUT_BITMAP_HELVETICA_18);
-
-        /* Title */
-        qtext(bx+46, cy+bh-20, titles[i], r[i], g[i], b[i], GLUT_BITMAP_HELVETICA_18);
-
-        /* Description */
-        qtext(bx+46, cy+bh-40, descs[i], 0.75f, 0.75f, 0.80f, GLUT_BITMAP_HELVETICA_12);
-
-        /* Selected arrow */
-        if (sel)
-            qtext(bx+bw-30, cy+bh-22, "<<", r[i], g[i], b[i], GLUT_BITMAP_HELVETICA_18);
+        qz_text(bx+30, cy+bh-20, titles[i], GLUT_BITMAP_HELVETICA_18);
+        qz_text(bx+30, cy+bh-40, descs[i], GLUT_BITMAP_HELVETICA_12);
     }
 
-    qtext(px+20, py+18, "Press ENTER or SPACE to start with highlighted difficulty",
-          0.50f, 0.55f, 0.70f, GLUT_BITMAP_HELVETICA_12);
+    qz_text(px+20, py+18, "Press ENTER or SPACE to start with highlighted difficulty",
+            GLUT_BITMAP_HELVETICA_12);
 }
 
 /* ── Main draw — called from hud_draw() while already in 2D mode ── */
@@ -537,44 +625,34 @@ void quiz_draw(void) {
 
     float panel_w = 640.0f;
     float panel_h = (quiz_state == QUIZ_SELECT)  ? 360.0f :
-                    (quiz_state == QUIZ_SUMMARY)  ? 320.0f : 400.0f;
+                     (quiz_state == QUIZ_SUMMARY) ? 320.0f : 400.0f;
     float px = (pw - panel_w) * 0.5f;
     float py = (ph - panel_h) * 0.5f;
 
-    /* Full-screen dim */
-    qfill(0, 0, pw, ph, 0.0f, 0.0f, 0.08f, 0.55f);
+    /* Dim background behind the panel */
+    qz_fill(0, 0, pw, ph, 0.0f, 0.55f);
 
-    /* Main panel */
-    qfill(px, py, panel_w, panel_h, 0.03f, 0.05f, 0.15f, 0.97f);
+    /* Main panel background */
+    qz_fill(px, py, panel_w, panel_h, 0.05f, 0.95f);
 
-    /* Border colour by state */
-    if      (quiz_state == QUIZ_SELECT)  qoutline(px,py,panel_w,panel_h, 0.30f,0.70f,1.00f, 2.5f);
-    else if (quiz_state == QUIZ_CORRECT) qoutline(px,py,panel_w,panel_h, 0.10f,0.95f,0.40f, 2.5f);
-    else if (quiz_state == QUIZ_WRONG)   qoutline(px,py,panel_w,panel_h, 0.95f,0.20f,0.20f, 2.5f);
-    else if (quiz_state == QUIZ_SUMMARY) qoutline(px,py,panel_w,panel_h, 1.00f,0.85f,0.00f, 2.5f);
-    else                                  qoutline(px,py,panel_w,panel_h, 0.20f,0.50f,1.00f, 2.5f);
+    /* Border drawn with the DDA line algorithm */
+    qz_outline_rect_dda(px, py, panel_w, panel_h);
 
-    /* Header bar */
-    qfill(px, py+panel_h-36, panel_w, 36, 0.08f,0.12f,0.30f, 1.0f);
-
-    /* Header text */
+    /* Header bar / title */
     if (quiz_state == QUIZ_SELECT) {
-        qtext(px+12, py+panel_h-22, "SOLAR SYSTEM QUIZ",
-              0.90f,0.85f,1.0f, GLUT_BITMAP_HELVETICA_18);
+        qz_text(px+12, py+panel_h-22, "SOLAR SYSTEM QUIZ", GLUT_BITMAP_HELVETICA_18);
     } else if (quiz_state == QUIZ_SUMMARY) {
-        qtext(px+12, py+panel_h-22, "QUIZ COMPLETE",
-              0.90f,0.85f,1.0f, GLUT_BITMAP_HELVETICA_18);
+        qz_text(px+12, py+panel_h-22, "QUIZ COMPLETE", GLUT_BITMAP_HELVETICA_18);
     } else {
         char header[80];
         const char *diff_name = (quiz_difficulty==DIFF_EASY) ? "EASY" :
-                                (quiz_difficulty==DIFF_MEDIUM) ? "MEDIUM" : "HARD";
+                                 (quiz_difficulty==DIFF_MEDIUM) ? "MEDIUM" : "HARD";
         snprintf(header, sizeof(header),
                  "SOLAR SYSTEM QUIZ  |  %s  |  Q %d/%d  |  Score: %d",
-                 diff_name, answered+1, QUIZ_LENGTH, score);
-        qtext(px+12, py+panel_h-22, header, 0.90f,0.85f,1.0f, GLUT_BITMAP_HELVETICA_18);
+                 diff_name, answered+1, QZ_QUIZ_LENGTH, score);
+        qz_text(px+12, py+panel_h-22, header, GLUT_BITMAP_HELVETICA_18);
     }
-    qtext(px+panel_w-90, py+panel_h-22, "[ESC=exit]",
-          0.45f,0.45f,0.65f, GLUT_BITMAP_HELVETICA_12);
+    qz_text(px+panel_w-90, py+panel_h-22, "[ESC=exit]", GLUT_BITMAP_HELVETICA_12);
 
     /* ── SELECT SCREEN ────────────────────────────────────────── */
     if (quiz_state == QUIZ_SELECT) {
@@ -584,100 +662,93 @@ void quiz_draw(void) {
 
     /* ── SUMMARY SCREEN ───────────────────────────────────────── */
     if (quiz_state == QUIZ_SUMMARY) {
-        char s1[64], s2[64];
-        snprintf(s1, sizeof(s1), "You scored  %d  out of  %d", score, QUIZ_LENGTH);
-        qtext(px + (panel_w-280)*0.5f, py+panel_h-90,
-              s1, 1.0f,0.9f,0.3f, GLUT_BITMAP_HELVETICA_18);
-
-        int stars = (score >= 9) ? 3 : (score >= 6) ? 2 : (score >= 3) ? 1 : 0;
-        draw_stars_rating(px + panel_w*0.5f, py + panel_h - 160, stars);
+        char s1[64];
+        snprintf(s1, sizeof(s1), "You scored  %d  out of  %d", score, QZ_QUIZ_LENGTH);
+        qz_text(px + (panel_w-280)*0.5f, py+panel_h-90, s1, GLUT_BITMAP_HELVETICA_18);
 
         const char *msg =
-            (stars == 3) ? "Outstanding! You know the solar system!" :
-            (stars == 2) ? "Good work! Keep exploring the planets."   :
-            (stars == 1) ? "Not bad. Review the planets and try again!" :
-                           "Keep studying - the universe awaits!";
-        qtext(px+20, py+panel_h-200, msg, 0.75f,0.85f,0.95f, GLUT_BITMAP_HELVETICA_18);
+            (score == QZ_QUIZ_LENGTH)        ? "Outstanding! You know the solar system!" :
+            (score >= QZ_QUIZ_LENGTH * 3/4)  ? "Good work! Keep exploring the planets."   :
+            (score >= QZ_QUIZ_LENGTH / 2)    ? "Not bad. Review the planets and try again!" :
+                                                "Keep studying - the universe awaits!";
+        qz_text(px+20, py+panel_h-130, msg, GLUT_BITMAP_HELVETICA_18);
 
-        snprintf(s2, sizeof(s2), "Press ENTER or Q to exit quiz");
-        qtext(px+20, py+30, s2, 0.50f,0.55f,0.65f, GLUT_BITMAP_HELVETICA_12);
+        qz_text(px+20, py+30, "Press ENTER or Q to exit quiz", GLUT_BITMAP_HELVETICA_12);
         return;
     }
 
     /* ── QUESTION + CHOICES ───────────────────────────────────── */
-    const Question *q = current_q();
+    const QuizQuestion *q = current_q();
 
     float qy = py + panel_h - 70;
-    qtext_wrap(px+16, qy, q->question,
-               1.0f, 0.95f, 0.70f, 18.0f, 56,
-               GLUT_BITMAP_HELVETICA_18);
+    qz_text_wrap(px+16, qy, q->question, 18.0f, 56, GLUT_BITMAP_HELVETICA_18);
 
     float choice_h  = 44.0f;
     float choice_w  = panel_w - 32.0f;
     float choice_x  = px + 16.0f;
     float choice_y0 = py + panel_h - 145.0f;
 
-    for (int i = 0; i < MAX_CHOICES; i++) {
+    for (int i = 0; i < QZ_MAX_CHOICES; i++) {
         float cy = choice_y0 - i * (choice_h + 8.0f);
 
         int is_sel     = (selected_choice == i);
         int is_correct = (i == q->correct);
         int is_wrong   = (i == last_choice && !is_correct);
 
-        float br, bg, bb, ba;
+        /* Outline drawn with DDA: selection box, or after answering */
         if (quiz_state == QUIZ_CORRECT || quiz_state == QUIZ_WRONG) {
-            /* FIX: only highlight wrong answer red, correct answer green */
-            /* do NOT highlight the correct answer when player got it wrong */
-            if (is_wrong)       { br=0.40f; bg=0.05f; bb=0.05f; ba=0.92f; }
-            else if (is_correct && quiz_state == QUIZ_CORRECT)
-                                { br=0.05f; bg=0.35f; bb=0.10f; ba=0.92f; }
-            else                { br=0.06f; bg=0.08f; bb=0.18f; ba=0.80f; }
-        } else {
-            if (is_sel)         { br=0.10f; bg=0.18f; bb=0.42f; ba=0.92f; }
-            else                { br=0.06f; bg=0.08f; bb=0.18f; ba=0.80f; }
-        }
-        qfill(choice_x, cy, choice_w, choice_h, br, bg, bb, ba);
+            qz_outline_rect_dda(choice_x, cy, choice_w, choice_h);
 
-        /* Border: only outline wrong/correct when player got it RIGHT */
-        if (quiz_state == QUIZ_CORRECT || quiz_state == QUIZ_WRONG) {
-            if (is_wrong)
-                qoutline(choice_x,cy,choice_w,choice_h, 0.95f,0.20f,0.20f, 2.0f);
-            else if (is_correct && quiz_state == QUIZ_CORRECT)
-                qoutline(choice_x,cy,choice_w,choice_h, 0.15f,0.95f,0.40f, 2.0f);
+            /* Markers: midpoint circle for correct, midpoint ellipse for
+               wrong, then filled solid via boundary fill */
+            float mark_cx = choice_x + choice_w - 24.0f;
+            float mark_cy = cy + choice_h * 0.5f;
+            if (is_correct && quiz_state == QUIZ_CORRECT) {
+                int rad = 16;
+                qz_draw_correct_marker(mark_cx, mark_cy, rad);
+                glFlush();
+                qz_boundary_fill((int)mark_cx, (int)mark_cy,
+                                 (int)mark_cx - rad, (int)mark_cy - rad,
+                                 (int)mark_cx + rad, (int)mark_cy + rad);
+            } else if (is_wrong) {
+                int radX = 18, radY = 14;
+                qz_draw_wrong_marker(mark_cx, mark_cy, radX, radY);
+                glFlush();
+                qz_boundary_fill((int)mark_cx, (int)mark_cy,
+                                 (int)mark_cx - radX, (int)mark_cy - radY,
+                                 (int)mark_cx + radX, (int)mark_cy + radY);
+            }
         } else if (is_sel) {
-            qoutline(choice_x,cy,choice_w,choice_h, 0.30f,0.65f,1.00f, 2.0f);
+            qz_outline_rect_dda(choice_x, cy, choice_w, choice_h);
+
+            /* Selection indicator: small square, boundary-filled */
+            float ix = choice_x + choice_w - 32.0f;
+            float iy = cy + (choice_h - 14.0f) * 0.5f;
+            float isz = 14.0f;
+            qz_outline_rect_dda(ix, iy, isz, isz);
+            glFlush();
+            qz_boundary_fill((int)(ix + isz*0.5f), (int)(iy + isz*0.5f),
+                             (int)ix + 1, (int)iy + 1,
+                             (int)(ix + isz) - 1, (int)(iy + isz) - 1);
         }
 
-        char badge[4]; snprintf(badge, sizeof(badge), "%d", i+1);
-        qfill(choice_x+6, cy+10, 24, 24, 0.15f,0.20f,0.45f, 0.95f);
-        qtext(choice_x+11, cy+16, badge, 0.7f,0.8f,1.0f, GLUT_BITMAP_HELVETICA_18);
-        qtext(choice_x+40, cy+16, q->choices[i], 0.90f,0.90f,0.90f, GLUT_BITMAP_HELVETICA_18);
+        char label[8];
+        snprintf(label, sizeof(label), "%d.", i + 1);
+        qz_text(choice_x+8,  cy+16, label, GLUT_BITMAP_HELVETICA_18);
+        qz_text(choice_x+36, cy+16, q->choices[i], GLUT_BITMAP_HELVETICA_18);
     }
 
-    /* Result flash */
+    /* Result text / footer */
     if (quiz_state == QUIZ_CORRECT || quiz_state == QUIZ_WRONG) {
         int ok = (quiz_state == QUIZ_CORRECT);
-        float bx = px+16, by = py+14, bw = panel_w-32, bh = 56;
-        qfill(bx, by, bw, bh,
-              ok ? 0.05f : 0.45f,
-              ok ? 0.45f : 0.05f,
-              0.05f, 0.92f);
-        qoutline(bx, by, bw, bh,
-                 ok ? 0.15f : 0.95f,
-                 ok ? 0.95f : 0.15f,
-                 0.15f, 2.0f);
-        qtext(bx+12, by+36,
-              ok ? "CORRECT!" : "WRONG!",
-              ok ? 0.2f : 1.0f,
-              ok ? 1.0f : 0.3f,
-              0.2f, GLUT_BITMAP_HELVETICA_18);
-        qtext(bx+12, by+16, q->fun_fact,
-              0.85f,0.85f,0.85f, GLUT_BITMAP_HELVETICA_12);
-        qtext(bx+bw-160, by+16, "Press any key to continue",
-              0.55f,0.55f,0.65f, GLUT_BITMAP_HELVETICA_12);
+        float bx = px+16, by = py+14;
+
+        qz_text(bx, by+36, ok ? "CORRECT!" : "WRONG!", GLUT_BITMAP_HELVETICA_18);
+        qz_text(bx, by+16, q->fun_fact, GLUT_BITMAP_HELVETICA_12);
+        qz_text(bx + panel_w - 200, by+16, "Press any key to continue", GLUT_BITMAP_HELVETICA_12);
     } else {
-        qtext(px+16, py+10,
-              "W/S or 1-4 to select   ENTER/SPACE to answer   ESC to exit",
-              0.45f,0.50f,0.65f, GLUT_BITMAP_HELVETICA_12);
+        qz_text(px+16, py+10,
+                "W/S or 1-4 to select   ENTER/SPACE to answer   ESC to exit",
+                GLUT_BITMAP_HELVETICA_12);
     }
 }

@@ -1,30 +1,18 @@
-/* ═══════════════════════════════════════════════════════════════════
-   main.c  —  ALL MEMBERS  |  IN2601 Computer Graphics
-   Role: GLUT init, window, callbacks, wiring all modules together
-   ═══════════════════════════════════════════════════════════════════ */
-
 #include <GL/glut.h>
 #include <stdio.h>
-#include "scene.h"      /* 235521T */
-#include "animation.h"  /* Member B */
-#include "hud.h"        /* Member C */
-#include "clipping.h"   /* Member D */
-#include "input.h"      /* Member E */
-// After the existing #include lines, add:
+#include "scene.h"      
+#include "animation.h"  
+#include "hud.h"        
+#include "clipping.h"   
+#include "input.h"      
 #include "quiz.h"
 #include <math.h>
 
-float solo_distance = 8.0f;   /* zoom for planet detail view */
-
-/* ── DISPLAY — called every frame ───────────────────────────────── */
+float solo_distance = 8.0f;   
 void display(void) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     if (focused_planet >= 0 && quiz_state == QUIZ_OFF) {
-        /* ── LEFT HALF: full solar system (no interaction, just background) ── */
-        /* We don't draw the solar system on left — HUD covers it fully */
-
-        /* ── RIGHT HALF: solo planet viewport ── */
         int vx = win_w / 2;
         int vw = win_w - vx;
         int vh = win_h;
@@ -39,15 +27,9 @@ void display(void) {
         gluPerspective(45.0, (double)vw / vh, 0.1, 300.0);
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
-
-        /* Camera focused tightly on the planet */
         Planet *pp = &planets[focused_planet];
-
-        /* Planet's current world position */
         float px = pp->orbit_a * cosf(pp->angle * 3.14159f / 180.0f);
         float pz = pp->orbit_b * sinf(pp->angle * 3.14159f / 180.0f);
-
-        /* Camera orbits around the planet using same spherical coords as main cam */
         float dist = solo_distance;
         float az = cam_azimuth   * 3.14159f / 180.0f;
         float el = cam_elevation * 3.14159f / 180.0f;
@@ -86,8 +68,6 @@ void display(void) {
     if (show_hud) hud_draw();
     glutSwapBuffers();
 }
-
-/* ── RESHAPE — window resize ─────────────────────────────────────── */
 void reshape(int w, int h) {
     win_w = w; win_h = (h == 0 ? 1 : h);
     glViewport(0, 0, win_w, win_h);   /* viewport transform */
@@ -97,21 +77,20 @@ void reshape(int w, int h) {
     glMatrixMode(GL_MODELVIEW);
 }
 
-/* ── MAIN ────────────────────────────────────────────────────────── */
 int main(int argc, char** argv) {
     glutInit(&argc, argv);
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
     glutInitWindowSize(1280, 800);
     glutInitWindowPosition(80, 60);
-    glutCreateWindow("IN2601 Solar System Explorer | Group Project");
+    glutCreateWindow("IN2601 Solar System Explorer");
 
     glClearColor(0.02f, 0.02f, 0.06f, 1.0f);
     glShadeModel(GL_SMOOTH);
 
     /* Initialise all modules */
-    scene_init();      /* 235521T */
-    animation_init();  /* Member B */
-    input_init();      /* Member E */
+    scene_init();      
+    animation_init();  
+    input_init();     
     quiz_init();
 
     /* Register GLUT callbacks */

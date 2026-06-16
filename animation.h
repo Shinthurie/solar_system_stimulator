@@ -1,9 +1,7 @@
 #ifndef ANIMATION_H
 #define ANIMATION_H
-
-/* Member B — Animation timer, speed control, pause */
-extern float sim_speed;   /* current speed multiplier */
-extern int   is_paused;   /* 0=running, 1=paused */
+extern float sim_speed;   
+extern int   is_paused;   
 
 void  animation_init(void);
 void  animation_speed_up(void);

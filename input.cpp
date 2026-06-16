@@ -1,12 +1,3 @@
-/* ═══════════════════════════════════════════════════════════════════
-   input.c  —  Member E  |  IN2601 Computer Graphics
-   ─────────────────────────────────────────────────────────────────
-   TOPICS: 3D Transformations & Viewing
-     - Spherical coordinate camera (azimuth, elevation, distance)
-     - gluLookAt: builds the VIEW TRANSFORMATION MATRIX
-     - Camera is a 3D transform applied before every scene draw
-   ═══════════════════════════════════════════════════════════════════ */
-
 #include <GL/glut.h>
 #include <math.h>
 #include <stdio.h>
@@ -20,7 +11,6 @@
 #define PI 3.14159265f
 #define CLAMP(v,lo,hi) ((v)<(lo)?(lo):(v)>(hi)?(hi):(v))
 
-/* Camera spherical coordinates */
 float cam_azimuth   = 20.0f;   /* horizontal angle */
 float cam_elevation = 25.0f;   /* vertical angle */
 float cam_distance  = 22.0f;   /* zoom level */
@@ -29,9 +19,6 @@ int show_hud = 1;
 
 static int drag = 0, last_x = 0, last_y = 0;
 
-/* ── Apply camera: spherical coords → gluLookAt ─────────────────
-   Converts azimuth/elevation/distance to Cartesian eye position
-   then calls gluLookAt (VIEW TRANSFORMATION from lecture).        */
 void input_apply_camera(void) {
     float az = cam_azimuth   * PI / 180.0f;
     float el = cam_elevation * PI / 180.0f;
@@ -42,8 +29,6 @@ void input_apply_camera(void) {
               0.0,0.0,0.0, /* look at Sun */
               0.0,1.0,0.0); /* world up */
 }
-
-/* ── Keyboard ───────────────────────────────────────────────────── */
 static void keyboard(unsigned char key, int x, int y)
 {
     if (quiz_state != QUIZ_OFF)
@@ -159,8 +144,6 @@ case 'M':
     }
     glutPostRedisplay();
 }
-
-/* ── Arrow keys ─────────────────────────────────────────────────── */
 static void special(int key, int x, int y) {
     switch(key) {
         case GLUT_KEY_LEFT:  cam_azimuth  -= 4.0f; break;
@@ -172,8 +155,6 @@ static void special(int key, int x, int y) {
     }
     glutPostRedisplay();
 }
-
-/* ── Mouse ──────────────────────────────────────────────────────── */
 static void mouse_btn(int btn, int state, int x, int y) {
     if (btn == GLUT_LEFT_BUTTON) {
         drag = (state == GLUT_DOWN);

@@ -27,9 +27,8 @@ typedef struct {
     float  ring_tilt;
     Moon   moons[MAX_MOONS];
     int    moon_count;
-    /* ── NEW FIELDS ── */
-    float  axial_tilt;    /* degrees — Earth=23.5, Uranus=97.8 etc */
-    float  distance_au;   /* real AU from Sun — for HUD display    */
+    float  axial_tilt;    
+    float  distance_au;   
 } Planet;
 
 #define NUM_PLANETS 8
@@ -40,14 +39,11 @@ extern int     focused_planet;
 extern float   focus_scale;
 extern int     show_all_moons;
 extern int     solo_render;
-/* ── NEW: asteroid belt animation state ── */
 extern float   asteroid_angles[280];
 
 void scene_init(void);
 void scene_draw(void);
 void scene_update(float dt);
-
-/* ── NEW ── */
 void scene_set_show_labels(int v);
 int  scene_get_show_labels(void);
 
