@@ -5,3 +5,8 @@
 *.dll
 *.log
 .vscode/
+obj/
+bin/
+media/
+*.depend
+*.layout
